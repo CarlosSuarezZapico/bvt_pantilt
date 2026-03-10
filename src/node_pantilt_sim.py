@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 # Software License Agreement (BSD License)
@@ -34,14 +34,10 @@
 #  ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 #  POSSIBILITY OF SUCH DAMAGE.
 
-from __future__ import division, with_statement
-
 import numpy as np
 np.set_printoptions(precision=3, suppress=True)
 
 import rospy
-import roslib
-roslib.load_manifest('bvt_pantilt')
 
 from sensor_msgs.msg import JointState
 from bvt_pantilt.msg import PanTiltOrientation
@@ -81,9 +77,8 @@ class PanTiltSimulator(object):
         # initial state
         self.roll = rospy.get_param('pantilt_roll', INIT_ROLL)
         self.time_delta = rospy.get_param('pantilt_delta', INIT_DELTA)
-        self.current_pose = rospy.get_param('pantilt_pose', INIT_POSE)
-
-        self.goal_pose = self.current_pose
+        self.current_pose = list(rospy.get_param('pantilt_pose', INIT_POSE))
+        self.goal_pose = list(self.current_pose)
 
         # current config (rads)
         self.azimuth_min_ang = np.deg2rad(rospy.get_param('pantilt_az_min', DEFAULT_AZ_MIN))
@@ -107,18 +102,18 @@ class PanTiltSimulator(object):
             # azimuth
             if self.goal_pose[0] > self.current_pose[0]:
                 self.current_pose[0] += np.deg2rad(self.azimuth_speed * self.time_delta)
-                self.current_pose[0] = np.min(self.current_pose[0], self.goal_pose[0]) 
+                self.current_pose[0] = min(self.current_pose[0], self.goal_pose[0])
             else:
                 self.current_pose[0] -= np.deg2rad(self.azimuth_speed * self.time_delta)
-                self.current_pose[0] = np.max(self.current_pose[0], self.goal_pose[0])
+                self.current_pose[0] = max(self.current_pose[0], self.goal_pose[0])
 
             # elevation 
             if self.goal_pose[1] > self.current_pose[1]:
                 self.current_pose[1] += np.deg2rad(self.elevation_speed * self.time_delta)
-                self.current_pose[1] = np.min(self.current_pose[1], self.goal_pose[1]) 
+                self.current_pose[1] = min(self.current_pose[1], self.goal_pose[1])
             else:
                 self.current_pose[1] -= np.deg2rad(self.elevation_speed * self.time_delta)
-                self.current_pose[1] = np.max(self.current_pose[1], self.goal_pose[1])
+                self.current_pose[1] = max(self.current_pose[1], self.goal_pose[1])
   
         self.current_pose = self.validate_orientation(self.current_pose)
 
@@ -160,13 +155,13 @@ class PanTiltSimulator(object):
         return data
 
 if __name__ == '__main__':
-    rospy.init_node(NODE_NAME)
+    rospy.init_node('pantilt_node')
     name = rospy.get_name()
 
-    rospy.loginfo("[{}] initializing the node..\n".format(self.name))
+    rospy.loginfo('[%s] initializing the node..', name)
 
     try:
-        sim = PanTiltSimulator()
+        sim = PanTiltSimulator(name)
         rospy.spin()
     except rospy.ROSInterruptException:
         pass

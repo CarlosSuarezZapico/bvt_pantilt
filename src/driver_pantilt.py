@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 # Software License Agreement (BSD License)
@@ -98,7 +98,7 @@ class PanTiltDriver(object):
 
         # serial connection
         self.ser = None
-        self.ser_conf = SERIAL_DEFAULT
+        self.ser_conf = SERIAL_DEFAULT.copy()
 
         if serial_config is not None:
             self.ser_conf.update(serial_config)
@@ -145,13 +145,13 @@ class PanTiltDriver(object):
             'ser' is a pyserial.Serial connection object
         """
         for c in cmd:
-            self.ser.write(c)
+            self.ser.write(c.encode('ascii'))
             time.sleep(TIMING['T1'])
 
             e = self.ser.read(1)
             time.sleep(TIMING['T2'])
 
-            if e != c:
+            if e.decode('ascii', errors='ignore') != c:
                 raise ProtocolException('Wrong command readback: {0}'.format(cmd))
 
 
@@ -168,7 +168,21 @@ class PanTiltDriver(object):
         if len(feedback) < count:
             raise ProtocolException('Feedback error for: {0}'.format(cmd))
 
-        return feedback
+        try:
+            return feedback.decode('ascii')
+        except UnicodeDecodeError as exc:
+            raise ProtocolException(
+                'Non-ASCII feedback for command: {0}'.format(cmd)
+            ) from exc
+
+    def _serial_is_open(self):
+        if self.ser is None:
+            return False
+
+        if hasattr(self.ser, 'is_open'):
+            return self.ser.is_open
+
+        return self.ser.isOpen()
 
 
     def connect(self):
@@ -178,8 +192,15 @@ class PanTiltDriver(object):
                 self.ser = Serial(**self.ser_conf)
 
                 # clear buffers
-                self.ser.flushInput()
-                self.ser.flushOutput()
+                if hasattr(self.ser, 'reset_input_buffer'):
+                    self.ser.reset_input_buffer()
+                else:
+                    self.ser.flushInput()
+
+                if hasattr(self.ser, 'reset_output_buffer'):
+                    self.ser.reset_output_buffer()
+                else:
+                    self.ser.flushOutput()
             except SerialException as se:
                 raise se
             else:
@@ -188,7 +209,7 @@ class PanTiltDriver(object):
 
     def disconnect(self):
         if self.ser is not None:
-            if self.ser.isOpen():
+            if self._serial_is_open():
                 self.set_brake(self.id_pan, self.PAN_BRAKE_DEFAULT)
                 self.set_brake(self.id_tilt, self.TILT_BRAKE_DEFAULT)
 
@@ -198,10 +219,7 @@ class PanTiltDriver(object):
 
     @property
     def connected(self):
-        if self.ser is not None:
-            return self.ser.isOpen()
-        else:
-            return False
+        return self._serial_is_open()
 
 
     # unit actions
@@ -268,7 +286,7 @@ class PanTiltDriver(object):
 
     def get_factory_settings(self, node):
         feedback = self._send_command_feedback(node[0] + '?000', 33)
-        fields = feedback.split(',')
+        fields = [field.strip() for field in feedback.split(',')]
 
         return {
             'id': fields[0],

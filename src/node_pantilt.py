@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 # Software License Agreement (BSD License)
@@ -34,13 +34,17 @@
 #  ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 #  POSSIBILITY OF SUCH DAMAGE.
 
-import roslib
 import rospy
-roslib.load_manifest('bvt_pantilt')
 
+import os
+import sys
 import numpy as np
-import time
 import traceback
+
+# catkin relay scripts execute this file from devel/lib, so ensure local modules are importable.
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if CURRENT_DIR not in sys.path:
+    sys.path.insert(0, CURRENT_DIR)
 
 from driver_pantilt import PanTiltDriver, ProtocolException
 from serial import SerialException
@@ -102,7 +106,7 @@ class PanTiltInterface(object):
         self.sub = rospy.Subscriber(TOPIC_REQUEST, PanTiltOrientation, self.cb_orientation, queue_size=1)
 
         # joint
-        self.joint = rospy.Publisher(TOPIC_JOINT, JointState)
+        self.joint = rospy.Publisher(TOPIC_JOINT, JointState, queue_size=10)
         self.timer_joint = rospy.Timer(rospy.Duration(TIMER_JOINT), self.cb_joints)
 
 
@@ -171,7 +175,7 @@ class PanTiltInterface(object):
         try:
             while not rospy.is_shutdown():
                 # check if still connected
-                if self.status is 0:
+                if self.status == 0:
                     try:
                         self.dev.connect()
                         self.status = 1
@@ -191,9 +195,13 @@ class PanTiltInterface(object):
                     # low-level driver will apply brakes in case of exceptions
                     self.status = 4
                     rospy.logerr(pe)
+                    rospy.sleep(0.1)
+                    continue
                 except SerialException as se:
                     rospy.logfatal(se)
                     self.status = 0
+                    rospy.sleep(1.0)
+                    continue
 
                 # update device angles (used for the joint state publisher)
                 self.azimuth = (theta - 180) + self.offset_pan
@@ -223,7 +231,7 @@ class PanTiltInterface(object):
                         # send commands
                         self.dev.set_pan_angle(self.theta_des)
                         self.dev.set_tilt_angle(self.phi_des)
-                        self.new_request = True
+                        self.new_request = False
 
                     # extra info
                     rospy.loginfo('[op]: theta: {0:0.2f}, phi: {1:0.2f}, theta_des: {2:0.2f}, phi_des: {3:0.2f}'.format(theta, phi, self.theta_des, self.phi_des))
@@ -243,7 +251,7 @@ class PanTiltInterface(object):
             traceback.print_exc()
 
 
-        if self.status is not 0:
+        if self.status != 0:
             self.dev.disconnect()
 
 
@@ -253,22 +261,12 @@ def main():
 
     rospy.loginfo('%s initializing ...', name)
 
-    # local flags
-    verbose = False
-
-    # local args (without ROS commands)
-    args = rospy.myargv()
-
-    if len(args) > 1:
-        if args[1] == '-v':
-            verbose = True
-
     # load parameters
-    serial_port = rospy.get_param('~/serial_port', default='/vdev/tty_pantilt')
+    serial_port = rospy.get_param('~serial_port', default='/vdev/tty_pantilt')
 
     try:
-        op = int(rospy.get_param('~/offset_pan', default=OFFSET_PAN))
-        ot = int(rospy.get_param('~/offset_tilt', default=OFFSET_TILT))
+        op = int(rospy.get_param('~offset_pan', default=OFFSET_PAN))
+        ot = int(rospy.get_param('~offset_tilt', default=OFFSET_TILT))
     except Exception:
         op = 0
         ot = 0
